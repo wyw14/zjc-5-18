@@ -64,6 +64,45 @@ html, body {
   text-align: center;
   padding: 12px 16px 8px;
   background: rgba(0, 0, 0, 0.3);
+  position: relative;
+}
+
+.level-tip {
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  transform: translateX(-50%) translateY(-20px);
+  padding: 4px 16px;
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: 20px;
+  opacity: 0;
+  transition: all 0.3s ease;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.level-tip.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.level-tip.down {
+  background: linear-gradient(135deg, #e74c3c, #c0392b);
+  color: #fff;
+  box-shadow: 0 0 15px rgba(231, 76, 60, 0.5);
+}
+
+.level-tip.up {
+  background: linear-gradient(135deg, #27ae60, #1e8449);
+  color: #fff;
+  box-shadow: 0 0 15px rgba(39, 174, 96, 0.5);
+}
+
+.level-tip.normal {
+  background: linear-gradient(135deg, #3498db, #2980b9);
+  color: #fff;
+  box-shadow: 0 0 15px rgba(52, 152, 219, 0.5);
 }
 
 #question-text {

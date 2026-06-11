@@ -3,6 +3,7 @@ interface Question {
   expression: string;
   correctAnswer: number;
   options: number[];
+  level: number;
 }
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
@@ -13,16 +14,21 @@ const hpBar = document.getElementById('hp-bar')!;
 const hpText = document.getElementById('hp-text')!;
 const scoreText = document.getElementById('score-text')!;
 const progressText = document.getElementById('progress-text')!;
+const levelTip = document.getElementById('level-tip')!;
 const overlay = document.getElementById('overlay')!;
 const overlayTitle = document.getElementById('overlay-title')!;
 const overlayMsg = document.getElementById('overlay-msg')!;
 const startBtn = document.getElementById('start-btn')!;
 
 const MAX_HP = 5;
+const BASE_LEVEL = 3;
+const TOTAL_QUESTIONS = 50;
 let hp = MAX_HP;
 let score = 0;
 let currentIndex = 0;
-let questions: Question[] = [];
+let currentQuestion: Question | null = null;
+let baseLevel = BASE_LEVEL;
+let currentLevel = BASE_LEVEL;
 let isLocked = false;
 
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; maxLife: number; color: string; size: number; }
@@ -214,8 +220,8 @@ function drawMonster() {
   ctx.fillRect(-14, 14, 10, 12);
   ctx.fillRect(4, 14, 10, 12);
 
-  if (!dying && monster.alive && currentIndex < questions.length) {
-    const q = questions[currentIndex];
+  if (!dying && monster.alive && currentQuestion) {
+    const q = currentQuestion;
     ctx.fillStyle = 'rgba(0,0,0,0.7)';
     ctx.font = 'bold 14px "Segoe UI", "PingFang SC", sans-serif';
     const tw = ctx.measureText(q.expression).width;
@@ -321,20 +327,43 @@ function updateHUD() {
   hpBar.style.width = pct + '%';
   hpText.textContent = `❤️ ${hp} / ${MAX_HP}`;
   scoreText.textContent = `🏆 ${score}`;
-  progressText.textContent = `${currentIndex} / ${questions.length}`;
+  progressText.textContent = `${currentIndex} / ${TOTAL_QUESTIONS}`;
 }
 
-function showQuestion() {
-  if (currentIndex >= questions.length) {
+function showLevelTip(text: string, type: 'up' | 'down' | 'normal') {
+  levelTip.textContent = text;
+  levelTip.className = `level-tip show ${type}`;
+  setTimeout(() => {
+    levelTip.className = 'level-tip';
+  }, 1500);
+}
+
+async function fetchOneQuestion(id: number, level: number): Promise<Question> {
+  const res = await fetch(`/api/question?id=${id}&level=${level}`);
+  const data = await res.json();
+  return data.question;
+}
+
+async function loadNextQuestion() {
+  if (currentIndex >= TOTAL_QUESTIONS) {
     endGame();
     return;
   }
 
-  const q = questions[currentIndex];
-  questionText.textContent = q.expression + ' = ?';
+  try {
+    currentQuestion = await fetchOneQuestion(currentIndex + 1, currentLevel);
+  } catch {
+    overlay.classList.remove('hidden');
+    overlayTitle.textContent = '出错了';
+    overlayMsg.textContent = '无法加载题目，请刷新重试';
+    startBtn.textContent = '重试';
+    return;
+  }
+
+  questionText.textContent = currentQuestion.expression + ' = ?';
 
   optionBtns.forEach((btn, i) => {
-    btn.textContent = String(q.options[i]);
+    btn.textContent = String(currentQuestion!.options[i]);
     btn.className = 'option-btn';
     btn.disabled = false;
   });
@@ -349,34 +378,20 @@ function showQuestion() {
   isLocked = false;
 }
 
-async function fetchQuestions(): Promise<Question[]> {
-  const res = await fetch('/api/questions');
-  const data = await res.json();
-  return data.questions;
-}
-
 async function startGame() {
   overlay.classList.add('hidden');
   hp = MAX_HP;
   score = 0;
   currentIndex = 0;
+  currentQuestion = null;
+  baseLevel = BASE_LEVEL;
+  currentLevel = BASE_LEVEL;
   particles = [];
   damageFlash = 0;
   initPositions();
   updateHUD();
 
-  try {
-    questions = await fetchQuestions();
-  } catch {
-    overlay.classList.remove('hidden');
-    overlayTitle.textContent = '出错了';
-    overlayMsg.textContent = '无法加载题目，请刷新重试';
-    startBtn.textContent = '重试';
-    return;
-  }
-
-  updateHUD();
-  showQuestion();
+  await loadNextQuestion();
 }
 
 function endGame() {
@@ -386,16 +401,16 @@ function endGame() {
     overlayMsg.textContent = `最终得分：${score}  |  已答：${currentIndex} 题`;
   } else {
     overlayTitle.textContent = '🎉 通关！';
-    overlayMsg.textContent = `全部 ${questions.length} 题完成！得分：${score}`;
+    overlayMsg.textContent = `全部 ${TOTAL_QUESTIONS} 题完成！得分：${score}`;
   }
   startBtn.textContent = '再来一局';
 }
 
-function handleAnswer(idx: number) {
-  if (isLocked || currentIndex >= questions.length) return;
+async function handleAnswer(idx: number) {
+  if (isLocked || !currentQuestion) return;
   isLocked = true;
 
-  const q = questions[currentIndex];
+  const q = currentQuestion;
   const selected = q.options[idx];
   const correct = selected === q.correctAnswer;
 
@@ -414,6 +429,11 @@ function handleAnswer(idx: number) {
     warrior.swingTimer = 0;
     monster.hitFlash = 8;
 
+    if (currentLevel < baseLevel) {
+      currentLevel = baseLevel;
+      showLevelTip(`难度恢复至 Lv.${baseLevel}`, 'normal');
+    }
+
     setTimeout(() => {
       monster.alive = false;
       monster.dying = true;
@@ -425,6 +445,12 @@ function handleAnswer(idx: number) {
     hp--;
     damageFlash = 15;
     spawnParticles(warrior.x, warrior.y - 20, 15, '#e74c3c');
+
+    if (currentLevel > 1) {
+      currentLevel--;
+      showLevelTip(`难度降至 Lv.${currentLevel}`, 'down');
+    }
+
     if (hp <= 0) {
       setTimeout(() => {
         isLocked = true;
@@ -438,7 +464,7 @@ function handleAnswer(idx: number) {
   updateHUD();
 
   setTimeout(() => {
-    showQuestion();
+    loadNextQuestion();
   }, correct ? 800 : 1000);
 }
 
